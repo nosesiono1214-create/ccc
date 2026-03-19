@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Control de Castigos</title>
+<style>
+body { font-family: Arial, sans-serif; background:#111; color:#eee; margin:0; padding:20px; text-align:center; }
+h1 { font-size:2.8rem; margin:0.5em 0; }
+.container { display:flex; gap:30px; justify-content:center; flex-wrap:wrap; max-width:1400px; margin:0 auto; }
+.persona { background:#222; padding:25px; border-radius:12px; width:380px; box-shadow:0 4px 15px rgba(0,0,0,0.5); }
+.name { font-size:2rem; color:#63c7ff; margin-bottom:8px; }
+.time { font-size:4.5rem; font-weight:bold; color:#ff4444; margin:0.3em 0; letter-spacing: -2px; }
+.stats { font-size:1.4rem; margin:1em 0; }
+button { font-size:1.5rem; padding:14px 28px; margin:10px 6px; border:none; border-radius:8px; cursor:pointer; min-width:140px; }
+.btn-mayor { background:#e74c3c; color:white; }
+.btn-menor { background:#f39c12; color:white; }
+.btn-reset { background:#7f8c8d; color:white; }
+.btn-final { background:#2ecc40; color:white; }
+.historial { margin-top:25px; font-size:1rem; opacity:0.85; text-align:left; }
+.historial h3 { margin:0.8em 0 0.4em; }
+.historial ul { padding-left:20px; margin:0; }
+#resultado-dia { font-size:2.1rem; color:#2ecc40; margin-top:30px; }
+#login { background: #222; max-width:400px; margin:35px auto; padding:30px 20px; border-radius:16px; box-shadow:0 8px 18px rgba(0,0,0,0.4); font-size:1.3rem;}
+#login input { padding:8px; font-size:1.2rem;}
+</style>
+</head>
+<body>
+<h1>Control de Castigos</h1>
+<div id="login">
+  <div id="login-form">
+    <label>Contraseña para editar:</label><br>
+    <input type="password" id="passwd"/>
+    <button onclick="auth()">Entrar</button>
+    <div id="login-msg" style="margin-top:10px; font-size:1rem; color:#f39c12"></div>
+  </div>
+</div>
+<div id="app" style="display:none;">
+<div class="container">
+  <div class="persona" id="p1">
+    <div class="name">Fadiel</div>
+    <div class="time" id="time1">--:--</div>
+    <div class="stats">
+      <span style="color:#e74c3c">Mayores: <span id="mayor1">0</span></span>
+      &nbsp;|&nbsp;
+      <span style="color:#f39c12">Menores: <span id="menor1">0</span></span>
+    </div>
+    <div class="ctrl" id="ctrl1"></div>
+    <div class="historial" id="history1"><h3>Historial</h3><ul id="list1"></ul></div>
+  </div>
+  <div class="persona" id="p2">
+    <div class="name">Camila</div>
+    <div class="time" id="time2">--:--</div>
+    <div class="stats">
+      <span style="color:#e74c3c">Mayores: <span id="mayor2">0</span></span>
+      &nbsp;|&nbsp;
+      <span style="color:#f39c12">Menores: <span id="menor2">0</span></span>
+    </div>
+    <div class="ctrl" id="ctrl2"></div>
+    <div class="historial" id="history2"><h3>Historial</h3><ul id="list2"></ul></div>
+  </div>
+</div>
+<button class="btn-final" id="finalBtn" style="margin-top:25px;">Finalizar Día</button>
+<div id="resultado-dia"></div>
+</div>
+
+<!-- Firebase libs -->
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+<script>
+const PASSWORD = "castigo2026"; // Cambia esta contraseña
+const dbKey = 'castigos_mayor_menor_v2';
+let canEdit = false;
+
+// ======= PON AQUI TU CONFIG DE FIREBASE =======
+const firebaseConfig = {
+  apiKey: "TU_API_KEY",
+  authDomain: "TU_AUTH_DOMAIN",
+  databaseURL: "TU_DATABASE_URL",
+  projectId: "TU_PROJECT_ID",
+  storageBucket: "TU_STORAGE_BUCKET",
+  messagingSenderId: "TU_MESSAGING_SENDER_ID",
+  appId: "TU_APP_ID"
+};
+// ==============================================
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let data = {
+  person1: { name: "Fadiel", mayor: 0, menor: 0, tiempoRestante: 0, mayorDia: 0, menorDia: 0, history: [], consecutivos: { mayor: 0, menor: 0, last: "" }, intervalRun: false},
+  person2: { name: "Camila", mayor: 0, menor: 0, tiempoRestante: 0, mayorDia: 0, menorDia: 0, history: [], consecutivos: { mayor: 0, menor: 0, last: "" }, intervalRun: false}
+};
+
+const CASTIGOS = ["Fregar", "Barrer", "Trapear"];
+let timer1 = null, timer2 = null;
+
+function syncView(syncData) {
+  if (syncData) data = syncData;
+  updateDisplay(1);
+  updateDisplay(2);
+}
+
+db.ref(dbKey).on('value', snap=>{
+  const val = snap.val();
+  if (val) syncView(val);
+});
+
+// ======== LOGIN ========
+function auth() {
+  const pwd = document.getElementById("passwd").value;
+  if (pwd === PASSWORD) {
+    canEdit = true;
+    document.getElementById("login").style.display = "none";
+    document.getElementById("app").style.display = "block";
+    renderControls();
+  } else {
+    canEdit = false;
+    document.getElementById("login-msg").textContent = "Sólo acceso visual. Para editar, ingresa la contraseña correcta.";
+    document.getElementById("login").style.display = "none";
+    document.getElementById("app").style.display = "block";
+    renderControls();
+  }
+}
+function renderControls() {
+  for(let i=1;i<=2;i++){
+    let html = '';
+    if (canEdit) {
+      html += `<button class="btn-mayor" onclick="addMayor(${i})">Mayor</button>`;
+      html += `<button class="btn-menor" onclick="addMenor(${i})">Menor</button>`;
+      html += `<button class="btn-reset" onclick="resetPerson(${i})">Reiniciar</button>`;
+    }
+    document.getElementById(`ctrl${i}`).innerHTML = html;
+  }
+  document.getElementById("finalBtn").style.display = canEdit ? "" : "none";
+}
+
+// =========== LOGICA CASTIGO ==========
+function saveRemote() {
+  db.ref(dbKey).set(data);
+}
+function formatTime(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}`;
+}
+function addMayor(num) {
+  const key = num === 1 ? 'person1' : 'person2';
+  data[key].mayor++;
+  data[key].mayorDia++;
+  // Consecutivos
+  if(data[key].consecutivos.last==="mayor") data[key].consecutivos.mayor++;
+  else { data[key].consecutivos.mayor=1; data[key].consecutivos.menor=0; data[key].consecutivos.last="mayor"; }
+  if (data[key].consecutivos.mayor===1) data[key].tiempoRestante+=60;
+  else if (data[key].consecutivos.mayor===2) data[key].tiempoRestante+=60;
+  else if (data[key].consecutivos.mayor===3) data[key].tiempoRestante = 24*60;
+  else if (data[key].consecutivos.mayor>3) { data[key].consecutivos.mayor=1; data[key].tiempoRestante+=60; }
+  saveRemote();
+  updateDisplay(num);
+  startTimer(num);
+}
+function addMenor(num) {
+  const key = num === 1 ? 'person1' : 'person2';
+  data[key].menor++;
+  data[key].menorDia++;
+  if(data[key].consecutivos.last==="menor") data[key].consecutivos.menor++;
+  else { data[key].consecutivos.menor=1; data[key].consecutivos.mayor=0; data[key].consecutivos.last="menor"; }
+  if (data[key].consecutivos.menor===1) data[key].tiempoRestante+=30;
+  else if (data[key].consecutivos.menor===2) data[key].tiempoRestante+=30;
+  else if (data[key].consecutivos.menor===3) data[key].tiempoRestante = 12*60;
+  else if (data[key].consecutivos.menor>3) { data[key].consecutivos.menor=1; data[key].tiempoRestante+=30; }
+  saveRemote();
+  updateDisplay(num);
+  startTimer(num);
+}
+function resetPerson(num) {
+  const key = num === 1 ? 'person1' : 'person2';
+  data[key].mayor = 0;
+  data[key].menor = 0;
+  data[key].tiempoRestante = 0;
+  data[key].consecutivos = { mayor: 0, menor: 0, last: "" };
+  clearInterval(num===1?timer1:timer2);
+  data[key].intervalRun = false;
+  saveRemote();
+  updateDisplay(num);
+}
+
+// ============= TIMER =============
+function startTimer(num) {
+  const key = num === 1 ? 'person1' : 'person2';
+  if (data[key].intervalRun || data[key].tiempoRestante<=0) return;
+  data[key].intervalRun = true;
+  let timerFn = function(){
+    data[key].tiempoRestante--;
+    if (data[key].tiempoRestante <= 0) {
+      clearInterval(num===1?timer1:timer2);
+      data[key].intervalRun = false;
+      // Cuando termina tiempo, añadir a historial y reset mayores/menores actuales
+      if(data[key].mayor>0 || data[key].menor>0){
+        data[key].history.push({
+          time: new Date().toLocaleString(),
+          mayor: data[key].mayor,
+          menor: data[key].menor
+        });
+        data[key].mayor = 0;
+        data[key].menor = 0;
+        data[key].consecutivos = { mayor: 0, menor: 0, last: "" };
+        saveRemote();
+        updateDisplay(num);
+      }
+    }
+    saveRemote();
+    updateDisplay(num);
+  };
+  if(num===1) timer1 = setInterval(timerFn,1000);
+  if(num===2) timer2 = setInterval(timerFn,1000);
+}
+
+// =========== DISPLAY ===========
+function updateDisplay(num) {
+  const key = num === 1 ? 'person1' : 'person2';
+  document.getElementById('mayor'+num).textContent = data[key].mayor;
+  document.getElementById('menor'+num).textContent = data[key].menor;
+  const t = data[key].tiempoRestante;
+  document.getElementById('time'+num).textContent = t > 0 ? formatTime(t) : "--:--";
+  const ul = document.getElementById('list'+num);
+  ul.innerHTML = '';
+  data[key].history.slice(-10).reverse().forEach(ev=>{
+    const li = document.createElement('li');
+    li.textContent = `Mayores: ${ev.mayor}, Menores: ${ev.menor} terminó el ${ev.time}`;
+    ul.appendChild(li);
+  });
+}
+
+// ========== FINALIZA DÍA ===========
+document.getElementById("finalBtn").onclick = function(){
+  let faltas1 = data.person1.mayorDia + data.person1.menorDia;
+  let faltas2 = data.person2.mayorDia + data.person2.menorDia;
+  let ganador = '';
+  if (faltas1 > faltas2) ganador = data.person1.name;
+  else if (faltas2 > faltas1) ganador = data.person2.name;
+  else {
+    document.getElementById("resultado-dia").textContent = "¡Empate! Nadie recibe castigo.";
+    return;
+  }
+  const castigo = CASTIGOS[Math.floor(Math.random()*CASTIGOS.length)];
+  document.getElementById("resultado-dia").textContent = 
+    `Hoy ${ganador} tuvo más infracciones (${Math.max(faltas1, faltas2)}). El castigo asignado es: "${castigo}"`;
+  data.person1.mayorDia = 0; data.person1.menorDia = 0;
+  data.person2.mayorDia = 0; data.person2.menorDia = 0;
+  saveRemote();
+};
+
+// ========== INICIALIZA ==========
+renderControls();
+</script>
+</body>
+</html>
